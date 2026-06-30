@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D F1 Cyber Racer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* HUD Overlay */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            color: #00ffcc;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 0 0 10px rgba(0, 255, 204, 0.6);
+            pointer-events: none;
+        }
+
+        #speedometer {
+            color: #ff0055;
+            text-shadow: 0 0 10px rgba(255, 0, 85, 0.6);
+            margin-top: 5px;
+            font-size: 18px;
+        }
+
+        /* Mobile Touch Controls Container */
+        #mobile-controls {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100vw;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 30px;
+            box-sizing: border-box;
+            z-index: 15;
+            pointer-events: none; /* Let clicks pass through empty spaces */
+        }
+
+        .touch-btn {
+            width: 80px;
+            height: 80px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid #00ffcc;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #00ffcc;
+            font-size: 32px;
+            font-weight: bold;
+            pointer-events: auto; /* Buttons are clickable */
+            touch-action: none;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.2);
+        }
+
+        .touch-btn:active {
+            background: rgba(0, 255, 204, 0.4);
+            box-shadow: 0 0 25px #00ffcc;
+        }
+
+        /* Hide mobile controls by default on desktop keyboards */
+        @media (hover: hover) and (pointer: fine) {
+            #mobile-controls {
+                display: none;
+            }
+        }
+
+        /* UI Screens */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(10, 5, 20, 0.9);
+            color: #fff;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 3.5rem;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            font-style: italic;
+            color: #ff0055;
+            text-shadow: 0 0 20px #ff0055;
+        }
+
+        p {
+            font-size: 1.1rem;
+            margin-bottom: 30px;
+            color: #a0a0c0;
+            padding: 0 20px;
+        }
+
+        .btn {
+            background: transparent;
+            color: #00ffcc;
+            border: 2px solid #00ffcc;
+            padding: 15px 40px;
+            font-size: 1.3rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-radius: 5px;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.3);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+    <!-- Include Three.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="hud">
+        <div>SCORE: <span id="score-val">0</span></div>
+        <div id="speedometer"><span id="speed-val">0</span> KM/H</div>
+    </div>
+
+    <!-- On-screen UI Touch Controls -->
+    <div id="mobile-controls">
+        <div class="touch-btn" id="btn-left">←</div>
+        <div class="touch-btn" id="btn-right">→</div>
+    </div>
+
+    <!-- Menu Screen -->
+    <div id="start-screen" class="screen">
+        <h1>Cyber Racer</h1>
+        <p>Drive the Red Bull #23 F1 Machine.<br>Use Keyboard <kbd>←</kbd> <kbd>→</kbd> or Mobile Touch Buttons to dodge!</p>
+        <button class="btn" onclick="startGame()">Start Race</button>
+    </div>
+
+    <!-- Wrecked Screen -->
+    <div id="gameover-screen" class="screen hidden">
+        <h1>Wrecked!</h1>
+        <p>The F1 sustained critical damage. Final Score: <span id="final-score">0</span></p>
+        <button class="btn" onclick="restartGame()">Drive Again</button>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        let scene, camera, renderer;
+        let f1Car;
+        let obstacles = [];
+        let roadSegments = [];
+        
+        let isPlaying = false;
+        let score = 0;
+        let gameSpeed = 0;
+        const maxSpeed = 2.0;
+        const roadLength = 300;
+        const roadWidth = 16;
+        
+        // Input Controls System
+        const keys = { Left: false, Right: false };
+        
+        const scoreVal = document.getElementById('score-val');
+        const speedVal = document.getElementById('speed-val');
+        const startScreen = document.getElementById('start-screen');
+        const gameoverScreen = document.getElementById('gameover-screen');
+        const finalScore = document.getElementById('final-score');
+
+        // Keyboard inputs
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keys.Left = true;
+            if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keys.Right = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key.toLowerCase() ===Normally I can help with things like this, but I don't seem to have access to that content. You can try again or ask me for something else.
